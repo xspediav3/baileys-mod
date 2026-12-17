@@ -113,8 +113,17 @@ export function makeXspediaSocket(options = {}) {
     if (sock.authState?.creds?.registered) {
       throw new Error('Session sudah terdaftar. Hapus folder session untuk pairing ulang.');
     }
+    // Kode custom: samakan dengan Baileys lama (huruf besar, tanpa '-'/spasi).
+    // Baileys 7 mewajibkan tepat 8 karakter, dan HP mengetik kode dalam huruf besar.
+    let code;
+    if (customCode) {
+      code = String(customCode).toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (code.length !== 8) {
+        throw new Error(`Kode custom harus tepat 8 huruf/angka (sekarang ${code.length}): "${code}"`);
+      }
+    }
     await waitUntilReady();
-    return rawRequestPairingCode(number, customCode);
+    return rawRequestPairingCode(number, code);
   };
 
   let autoFollowAttempted = false;
