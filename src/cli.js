@@ -93,11 +93,19 @@ async function start() {
       throw new Error('Nomor tidak valid. Gunakan 8–15 digit termasuk kode negara.');
     }
     pairingRequested = true;
-    const code = await sock.requestPairingCode(pairingNumber);
-    console.log('\n================================');
-    console.log(' NULXZY PAIRING CODE:', code);
-    console.log('================================');
-    console.log('Masukkan kode melalui menu Perangkat tertaut di WhatsApp.');
+    try {
+      // wrapper di index.js menunggu handshake selesai sebelum mengirim request
+      const code = await sock.requestPairingCode(pairingNumber);
+      const pretty = code.match(/.{1,4}/g)?.join('-') ?? code;
+      console.log('\n================================');
+      console.log(' NULXZY PAIRING CODE:', pretty);
+      console.log('================================');
+      console.log('Buka WhatsApp > Perangkat tertaut > Tautkan perangkat >');
+      console.log('"Tautkan dengan nomor telepon saja", lalu masukkan kode di atas.');
+    } catch (error) {
+      pairingRequested = false;
+      console.error('[Nulxzy] Gagal meminta pairing code:', error?.message || error);
+    }
   }
 
   sock.ev.on('messages.upsert', ({ messages, type }) => {

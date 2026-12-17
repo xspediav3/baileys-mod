@@ -7,6 +7,7 @@ import DEFAULT_CONNECTION_CONFIG, {
   DEFAULT_NEWSLETTER_JID,
   NULXZY_CREDIT as XSPEDIA_CREDIT
 } from './Defaults/index.js';
+import { normalizePhoneNumber, isValidPhoneNumber } from './Utils/phone.js';
 
 const clearConsole = () => {
   process.stdout.write(
@@ -55,13 +56,66 @@ console.log(`\x1b[?25l
 
 console.log(`[xspedia] ${XSPEDIA_CREDIT}`);
 
-/** Create an xspedia socket using the Baileys transport implementation. */
+/**
+ * Create a socket using the Baileys transport implementation.
+ *
+ * `sock.requestPairingCode(number)` is wrapped so it always waits until the
+ * WhatsApp socket has finished its handshake. Calling the raw Baileys method
+ * too early either throws "Connection Closed" or sends a request WhatsApp
+ * ignores, which is why no "Link device" notification appeared on the phone.
+ */
 export function makeXspediaSocket(options = {}) {
   const sock = makeWASocket({
     ...DEFAULT_CONNECTION_CONFIG,
     ...options,
     printQRInTerminal: false
   });
+
+  // --- readiness tracking (handshake done => server sent a pairing `qr` ref) ---
+  let ready = false;
+  let closedError = null;
+  const waiters = new Set();
+  const flush = (err) => {
+    for (const w of [...waiters]) err ? w.reject(err) : w.resolve();
+    waiters.clear();
+  };
+  sock.ev.on('connection.update', ({ qr, connection, lastDisconnect }) => {
+    if (qr || connection === 'open') {
+      ready = true;
+      flush();
+    } else if (connection === 'close') {
+      closedError = lastDisconnect?.error || new Error('Koneksi tertutup sebelum pairing');
+      flush(closedError);
+    }
+  });
+  const waitUntilReady = (timeoutMs = 30_000) => {
+    if (ready) return Promise.resolve();
+    if (closedError) return Promise.reject(closedError);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        waiters.delete(w);
+        reject(new Error('Timeout menunggu koneksi WhatsApp siap untuk pairing'));
+      }, timeoutMs);
+      const w = {
+        resolve: () => { clearTimeout(timer); resolve(); },
+        reject: (e) => { clearTimeout(timer); reject(e); }
+      };
+      waiters.add(w);
+    });
+  };
+
+  const rawRequestPairingCode = sock.requestPairingCode.bind(sock);
+  sock.requestPairingCode = async (phoneNumber, customCode) => {
+    const number = normalizePhoneNumber(phoneNumber);
+    if (!isValidPhoneNumber(number)) {
+      throw new Error('Nomor tidak valid. Pakai format internasional tanpa + / 0 di depan, contoh: 628xxxxxxxxxx');
+    }
+    if (sock.authState?.creds?.registered) {
+      throw new Error('Session sudah terdaftar. Hapus folder session untuk pairing ulang.');
+    }
+    await waitUntilReady();
+    return rawRequestPairingCode(number, customCode);
+  };
 
   let autoFollowAttempted = false;
   sock.ev.on('connection.update', async ({ connection }) => {
@@ -81,6 +135,7 @@ export function makeXspediaSocket(options = {}) {
   return sock;
 }
 
+export const makeNulxzySocket = makeXspediaSocket;
 export { DisconnectReason, useMultiFileAuthState };
 export { DEFAULT_CONNECTION_CONFIG } from './Defaults/index.js';
 export { proto, waproto } from '../WAProto/index.js';
