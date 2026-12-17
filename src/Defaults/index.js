@@ -13,7 +13,7 @@ export const NULXZY_CREDIT = 'NulXzy X Baileys';
 export const DEFAULT_SESSION_DIR = process.env.NULXZY_SESSION_DIR || './session';
 export const DEFAULT_RECONNECT_DELAY_MS = 2000;
 export const DEFAULT_CONNECTION_CONFIG = Object.freeze({
-  browser: Browsers.macOS('Chrome'),
+  browser: Browsers.ubuntu('Chrome'),
   markOnlineOnConnect: false,
   syncFullHistory: false,
   printQRInTerminal: false,
